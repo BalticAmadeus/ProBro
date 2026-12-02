@@ -272,29 +272,36 @@ function QueryForm({ tableData, tableName, isReadOnly }: IConfigProps) {
     const messageEvent = (event) => {
         const message = event.data;
         logger.log('got query data', message);
-        switch (message.command) {
-            case 'highlightColumn':
-                highlightColumn((message as HighlightFieldsCommand).column);
-                break;
-            case 'columns':
-                setSelectedColumns([...message.columns]);
-                break;
-            case 'refetch':
-                prepareQuery();
-                break;
-            case 'submit':
-                handleSubmit(message);
-                break;
-            case 'crud':
-                handleCrud(message);
-                break;
-            case 'data':
-                handleData(message);
-                break;
-            case 'customViewParams':
-                handleCustomViewParams(message);
+        try {
+            switch (message.command) {
+                case 'highlightColumn':
+                    highlightColumn((message as HighlightFieldsCommand).column);
+                    break;
+                case 'columns':
+                    if (Array.isArray(message.columns)) {
+                        setSelectedColumns([...message.columns]);
+                    }
+                    break;
+                case 'refetch':
+                    prepareQuery();
+                    break;
+                case 'submit':
+                    handleSubmit(message);
+                    break;
+                case 'crud':
+                    handleCrud(message);
+                    break;
+                case 'data':
+                    handleData(message);
+                    break;
+                case 'customViewParams':
+                    handleCustomViewParams(message);
+            }
+        } catch (error) {
+            console.error('error handling message', message.command, error);
+        } finally {
+            setIsLoading(false);
         }
-        setIsLoading(false);
     };
 
     useEffect(() => {
@@ -549,7 +556,7 @@ function QueryForm({ tableData, tableName, isReadOnly }: IConfigProps) {
                 readRow={readRow}
                 isReadOnly={isReadOnly}
             />
-            {selectedColumns.length === 0 && (
+            {isDataRetrieved && selectedColumns.length === 0 && (
                 <p style={{ textAlign: 'center', marginTop: '0px' }}>
                     No Fields are selected from the tab &quot;Fields
                     Explorer&quot;...
