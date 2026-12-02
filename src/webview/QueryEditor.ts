@@ -135,12 +135,36 @@ export class QueryEditor {
                                             columns:
                                                 tableNode.cache
                                                     ?.selectedColumns,
-                                            data: oe,
+                                            data:
+                                                oe instanceof Error
+                                                    ? {
+                                                          error: 'Query failed',
+                                                          description:
+                                                              oe.message,
+                                                          trace: '',
+                                                      }
+                                                    : oe,
                                         };
                                         this.logger.log('data:', obj);
                                         this.customViewData = undefined;
                                         this.panel?.webview.postMessage(obj);
                                     }
+                                })
+                                .catch((err) => {
+                                    // always answer, otherwise the grid stays on "Loading more rows..."
+                                    this.logger.log('query failed:', err);
+                                    this.panel?.webview.postMessage({
+                                        id: command.id,
+                                        command: 'data',
+                                        data: {
+                                            error: 'Query failed',
+                                            description:
+                                                err instanceof Error
+                                                    ? err.message
+                                                    : String(err),
+                                            trace: '',
+                                        },
+                                    });
                                 });
                         }
                         break;
@@ -283,6 +307,17 @@ export class QueryEditor {
 
         this.fieldsProvider.addQueryEditor(this);
 
+        // Refresh Fields/Indexes explorers when this tab becomes active
+        this.panel.onDidChangeViewState(
+            (e) => {
+                if (e.webviewPanel.active) {
+                    this.refreshExplorers();
+                }
+            },
+            null,
+            this.disposables
+        );
+
         this.panel.onDidDispose(
             () => {
                 queryEditorCache.removeQueryEditor(
@@ -345,6 +380,26 @@ export class QueryEditor {
                 return undefined;
         }
     };
+
+    private refreshExplorers(): void {
+        let provider: TablesListProvider | undefined;
+        switch (this.tableNode.source) {
+            case TableNodeSourceEnum.Favorites:
+                provider = this.favoritesProvider;
+                break;
+            case TableNodeSourceEnum.Custom:
+                provider = this.customViewProvider;
+                break;
+            default:
+                provider = this.tableListProvider;
+        }
+        // Only reuse already-loaded details. Fetching here would race with
+        // the initial grid query and table details load on first open.
+        if (!provider || !this.tableNode.cache) {
+            return;
+        }
+        provider.displayData(this.tableNode, true);
+    }
 
     public updateFields() {
         const obj = {

@@ -272,29 +272,36 @@ function QueryForm({ tableData, tableName, isReadOnly }: IConfigProps) {
     const messageEvent = (event) => {
         const message = event.data;
         logger.log('got query data', message);
-        switch (message.command) {
-            case 'highlightColumn':
-                highlightColumn((message as HighlightFieldsCommand).column);
-                break;
-            case 'columns':
-                setSelectedColumns([...message.columns]);
-                break;
-            case 'refetch':
-                prepareQuery();
-                break;
-            case 'submit':
-                handleSubmit(message);
-                break;
-            case 'crud':
-                handleCrud(message);
-                break;
-            case 'data':
-                handleData(message);
-                break;
-            case 'customViewParams':
-                handleCustomViewParams(message);
+        try {
+            switch (message.command) {
+                case 'highlightColumn':
+                    highlightColumn((message as HighlightFieldsCommand).column);
+                    break;
+                case 'columns':
+                    if (Array.isArray(message.columns)) {
+                        setSelectedColumns([...message.columns]);
+                    }
+                    break;
+                case 'refetch':
+                    prepareQuery();
+                    break;
+                case 'submit':
+                    handleSubmit(message);
+                    break;
+                case 'crud':
+                    handleCrud(message);
+                    break;
+                case 'data':
+                    handleData(message);
+                    break;
+                case 'customViewParams':
+                    handleCustomViewParams(message);
+            }
+        } catch (error) {
+            console.error('error handling message', message.command, error);
+        } finally {
+            setIsLoading(false);
         }
-        setIsLoading(false);
     };
 
     useEffect(() => {
@@ -324,11 +331,11 @@ function QueryForm({ tableData, tableName, isReadOnly }: IConfigProps) {
         );
     };
 
-    function reloadData(loaded: number) {
+    function reloadData(loaded: number, overrideFilters?: IFilters) {
         setLoaded(0);
         setRawRows([]);
         setFormattedRows([]);
-        makeQuery(0, loaded, '', sortColumns, filters, 0, 0);
+        makeQuery(0, loaded, '', sortColumns, overrideFilters ?? filtersRef.current, 0, 0);
     }
 
     function handleSaveClick(name: string) {
@@ -524,6 +531,12 @@ function QueryForm({ tableData, tableName, isReadOnly }: IConfigProps) {
                     event.preventDefault();
                     prepareQuery();
                 }}
+                onClearFiltersClick={(event) => {
+                    event.preventDefault();
+                    const cleared = { ...filters, columns: {} };
+                    setFilters(cleared);
+                    reloadData(configuration.initialBatchSizeLoad, cleared);
+                }}
                 onLoad={prepareQuery}
                 sortColumns={sortColumns}
                 filters={filters}
@@ -543,7 +556,7 @@ function QueryForm({ tableData, tableName, isReadOnly }: IConfigProps) {
                 readRow={readRow}
                 isReadOnly={isReadOnly}
             />
-            {selectedColumns.length === 0 && (
+            {isDataRetrieved && selectedColumns.length === 0 && (
                 <p style={{ textAlign: 'center', marginTop: '0px' }}>
                     No Fields are selected from the tab &quot;Fields
                     Explorer&quot;...

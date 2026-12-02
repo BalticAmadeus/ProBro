@@ -15,8 +15,6 @@ import { Constants } from '../../../common/Constants';
 
 export class DbProcessor implements IProcessor {
     private static instance: DbProcessor | undefined = undefined; // singleton
-    private processStartTime: number | undefined = undefined; // undefined means process is not running
-    private processTimeout = 5000; // 5 seconds
     private errObj = { errMessage: '', isError: false };
 
     private readonly configuration = vscode.workspace.getConfiguration(
@@ -136,21 +134,28 @@ export class DbProcessor implements IProcessor {
         }
     }
 
-    private async execRequest(
+    /**
+     * Requests run one at a time. Concurrent callers (table details, grid
+     * query, tab switches) wait for their turn instead of failing as "busy".
+     */
+    private requestQueue: Promise<unknown> = Promise.resolve();
+
+    private execRequest(
+        config: IConnectionConfig,
+        params: IOEParams
+    ): Promise<any> {
+        const run = this.requestQueue.then(() =>
+            this.execRequestNow(config, params)
+        );
+        this.requestQueue = run.catch(() => undefined);
+        return run;
+    }
+
+    private async execRequestNow(
         config: IConnectionConfig,
         params: IOEParams
     ): Promise<any> {
         const cmd = `${Buffer.from(JSON.stringify(params)).toString('base64')}`;
-
-        if (
-            // if process is running and not timed out
-            this.processStartTime !== undefined &&
-            this.processStartTime + this.processTimeout > Date.now()
-        ) {
-            // then return error
-            vscode.window.showInformationMessage('Processor is busy');
-            return Promise.resolve(new Error('Processor is busy'));
-        }
 
         if (this.errObj.isError) {
             //
@@ -158,7 +163,6 @@ export class DbProcessor implements IProcessor {
             return Promise.resolve(new Error(this.errObj.errMessage));
         }
 
-        this.processStartTime = Date.now();
         this.logger.log('execShell params', params);
         const timeInMs = Date.now();
 
@@ -178,7 +182,6 @@ export class DbProcessor implements IProcessor {
                 );
                 console.log(json.debug);
                 this.logger.log('getOEClient returns', json);
-                this.processStartTime = undefined;
                 return json;
             })
             .catch((err) => {
@@ -186,12 +189,10 @@ export class DbProcessor implements IProcessor {
                 vscode.window.showWarningMessage(err.message);
                 this.errObj.isError = true;
                 this.errObj.errMessage = err.message;
-                this.processStartTime = undefined;
                 return Promise.resolve(new Error(err.message));
             })
             .finally(() => {
                 this.logger.log('getOeClient finally');
-                this.processStartTime = undefined;
             });
     }
 }
